@@ -1,402 +1,315 @@
 (function () {
   "use strict";
 
-  const sectionsRoot = document.getElementById("sections");
-  const categoryPillsRoot = document.getElementById("category-pills");
-  const searchInput = document.getElementById("search-input");
-  const noResults = document.getElementById("no-results");
-  const resultsStatus = document.getElementById("results-status");
-  const tickerTrack = document.getElementById("ticker-track");
-  const themeToggle = document.getElementById("theme-toggle");
-  const mobileMenuToggle = document.getElementById("mobile-menu-toggle");
-  const headerControls = document.getElementById("header-controls");
-  const copyrightYear = document.getElementById("copyright-year");
+  // The catalog is pre-rendered into the HTML by scripts/build.cjs.
+  // This file only adds behavior: filtering, copy/share, expand/collapse, theme, and analytics.
 
-  let activeCategory = "all";
-  let query = "";
-  let searchAnalyticsTimer = null;
+  const GA_ID = "G-WWH5ZLL6W2";
+  const THEME_KEY = "promptfolio-theme";
+
+  const $ = (selector, root) => (root || document).querySelector(selector);
+  const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
+
+  // ---------- safe storage (can throw when storage is blocked) ----------
+  function readStore(key) {
+    try { return localStorage.getItem(key); } catch (error) { return null; }
+  }
+  function writeStore(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch (error) { /* storage unavailable: the choice just won't persist */ }
+  }
+
+  // ---------- analytics ----------
+  function loadAnalytics() {
+    if (window.__pfAnalytics) return;
+    window.__pfAnalytics = true;
+    window["ga-disable-" + GA_ID] = false;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { window.dataLayer.push(arguments); };
+    window.gtag("js", new Date());
+    window.gtag("config", GA_ID, { anonymize_ip: true });
+    const script = document.createElement("script");
+    script.async = true;
+    script.src = "https://www.googletagmanager.com/gtag/js?id=" + GA_ID;
+    document.head.appendChild(script);
+  }
 
   function trackEvent(name, params) {
     if (typeof window.gtag === "function") window.gtag("event", name, params || {});
   }
 
-  function getVisiblePromptCount() {
-    return [...document.querySelectorAll(".card")].filter((card) => card.style.display !== "none").length;
-  }
-
-  function setMobileMenuOpen(isOpen) {
-    headerControls.classList.toggle("is-open", isOpen);
-    mobileMenuToggle.setAttribute("aria-expanded", String(isOpen));
-    mobileMenuToggle.querySelector(".mobile-menu-label").textContent = isOpen ? "Close" : "Menu";
-    mobileMenuToggle.querySelector(".mobile-menu-icon").textContent = isOpen ? "×" : "☰";
-  }
-
-  mobileMenuToggle.addEventListener("click", () => {
-    setMobileMenuOpen(mobileMenuToggle.getAttribute("aria-expanded") !== "true");
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && mobileMenuToggle.getAttribute("aria-expanded") === "true") {
-      setMobileMenuOpen(false);
-      mobileMenuToggle.focus();
-    }
-  });
-
-  copyrightYear.textContent = String(new Date().getFullYear());
+  // ---------- theme ----------
+  const themeToggle = $("#theme-toggle");
 
   function setTheme(theme) {
     const isLight = theme === "light";
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]').setAttribute("content", isLight ? "#f7f3eb" : "#15130f");
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", isLight ? "#f7f3eb" : "#15130f");
+    if (!themeToggle) return;
     themeToggle.setAttribute("aria-pressed", String(isLight));
     themeToggle.setAttribute("aria-label", isLight ? "Switch to dark mode" : "Switch to light mode");
-    themeToggle.querySelector(".theme-toggle-icon").textContent = isLight ? "◐" : "☀";
-    themeToggle.querySelector(".theme-toggle-label").textContent = isLight ? "Dark mode" : "Light mode";
+    $(".theme-toggle-icon", themeToggle).textContent = isLight ? "◐" : "☀";
+    $(".theme-toggle-label", themeToggle).textContent = isLight ? "Dark mode" : "Light mode";
   }
 
-  function initializeTheme() {
-    const savedTheme = localStorage.getItem("promptfolio-theme");
-    const preferredTheme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-    setTheme(savedTheme || preferredTheme);
-  }
+  setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
-  themeToggle.addEventListener("click", () => {
-    const nextTheme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-    setTheme(nextTheme);
-    localStorage.setItem("promptfolio-theme", nextTheme);
+  if (themeToggle) themeToggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    setTheme(next);
+    writeStore(THEME_KEY, next);
   });
 
-  function escapeHtml(str) {
-    const div = document.createElement("div");
-    div.textContent = str;
-    return div.innerHTML;
+  // ---------- mobile menu ----------
+  const menuToggle = $("#mobile-menu-toggle");
+  const headerControls = $("#header-controls");
+
+  function setMenuOpen(isOpen) {
+    if (!menuToggle || !headerControls) return;
+    headerControls.classList.toggle("is-open", isOpen);
+    menuToggle.setAttribute("aria-expanded", String(isOpen));
+    $(".mobile-menu-label", menuToggle).textContent = isOpen ? "Close" : "Menu";
+    $(".mobile-menu-icon", menuToggle).textContent = isOpen ? "×" : "☰";
   }
 
-  // Maps each prompt "tag" to one of the hand-drawn icon symbols defined
-  // in index.html, used to build an abstract preview swatch per card.
-  const TAG_ICON = {
-    "Figurine": "cube",
-    "Portrait": "camera",
-    "Fashion": "person",
-    "Travel": "mountain",
-    "3D scene": "cube",
-    "Restoration": "sparkle",
-    "Text & layout": "text",
-    "Illustration": "palette",
-    "3D style": "cube",
-    "Poster": "mountain",
-    "Product": "box",
-    "Comic": "bubble",
-    "Interior": "building",
-    "Icon design": "grid",
-    "Concept art": "palette",
-    "Environment": "mountain",
-    "Still life": "flower",
-    "Macro": "target",
-    "Anime": "palette",
-    "Food": "bowl",
-    "Text render": "text"
-  };
-
-  // Builds an original abstract preview (gradient + icon) so people get a
-  // feel for a prompt's mood at a glance. It is not a real model output —
-  // just a visual cue, procedurally generated so nothing needs to be
-  // downloaded, hosted, or attributed.
-  function buildPreviewSvg(model, idx, tag) {
-    const iconKey = TAG_ICON[tag] || "sparkle";
-    const angle = (idx * 47 + 20) % 360;
-    const gradId = "grad-" + model.id + "-" + idx;
-    const dotId = "dots-" + model.id + "-" + idx;
-    return `
-      <svg class="card-preview-svg" viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${escapeHtml(tag)} style preview">
-        <defs>
-          <linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1" gradientTransform="rotate(${angle} 0.5 0.5)">
-            <stop offset="0" stop-color="${model.accent}"/>
-            <stop offset="1" stop-color="${model.accent2}"/>
-          </linearGradient>
-          <pattern id="${dotId}" width="13" height="13" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1.3" fill="#15130f" fill-opacity="0.18"/>
-          </pattern>
-        </defs>
-        <rect width="400" height="220" fill="url(#${gradId})"/>
-        <rect width="400" height="220" fill="url(#${dotId})"/>
-        <circle cx="200" cy="110" r="33" fill="#15130f" fill-opacity="0.8"/>
-        <use href="#icon-${iconKey}" xlink:href="#icon-${iconKey}" x="188" y="98" width="24" height="24" style="color:#f2ede4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    `;
-  }
-
-  // ---------- Build category filters ----------
-  function buildCategoryPills() {
-    const categories = [...new Set(PROMPT_DATA.map((prompt) => prompt.category))];
-    const all = document.createElement("button");
-    all.className = "pill active";
-    all.textContent = "All categories";
-    all.dataset.category = "all";
-    all.setAttribute("aria-pressed", "true");
-    categoryPillsRoot.appendChild(all);
-
-    categories.forEach((category) => {
-      const pill = document.createElement("button");
-      pill.className = "pill";
-      pill.textContent = category;
-      pill.dataset.category = category;
-      pill.setAttribute("aria-pressed", "false");
-      categoryPillsRoot.appendChild(pill);
-    });
-
-    categoryPillsRoot.addEventListener("click", (e) => {
-      const btn = e.target.closest(".pill");
-      if (!btn) return;
-      const nextCategory = btn.dataset.category;
-      if (nextCategory !== activeCategory) {
-        activeCategory = nextCategory;
-        trackEvent("category_filter", {
-          category: activeCategory,
-          page_type: "catalog"
-        });
-      }
-      [...categoryPillsRoot.children].forEach((categoryButton) => {
-        const isActive = categoryButton === btn;
-        categoryButton.classList.toggle("active", isActive);
-        categoryButton.setAttribute("aria-pressed", String(isActive));
-      });
-      applyFilters();
-      setMobileMenuOpen(false);
-    });
-  }
-
-  // ---------- Build sections ----------
-  function buildSections() {
-    const prompts = PROMPT_DATA;
-    const catalog = {
-      id: "all",
-      accent: "#e8b94b",
-      accent2: "#f0cd7c"
-    };
-    const section = document.createElement("section");
-    section.className = "model-section";
-    section.id = "section-prompts";
-    section.style.setProperty("--m-accent", catalog.accent);
-    section.style.setProperty("--m-accent2", catalog.accent2);
-    section.innerHTML = `
-      <div class="wrap">
-        <div class="model-head">
-          <div class="model-head-left">
-            <span class="model-dot"></span>
-            <h2>All prompts</h2>
-            <span class="model-maker">For Gemini, ChatGPT, and other AI image tools</span>
-          </div>
-          <span class="model-count">${prompts.length} prompts</span>
-        </div>
-        <p class="model-blurb">A hand-curated selection of image-generation and photo-editing prompts, ready to copy and adapt to your preferred AI tool.</p>
-        <hr class="model-rule">
-        <div class="card-grid" data-catalog="all"></div>
-      </div>
-    `;
-
-    const grid = section.querySelector(".card-grid");
-    prompts.forEach((prompt, idx) => grid.appendChild(buildCard(catalog, prompt, idx)));
-    sectionsRoot.appendChild(section);
-
-    const cards = [...grid.querySelectorAll(".card")];
-    if ("IntersectionObserver" in window) {
-      const observer = new IntersectionObserver((entries, cardObserver) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
-          entry.target.classList.add("is-visible");
-          cardObserver.unobserve(entry.target);
-        });
-      }, { threshold: 0.12, rootMargin: "0px 0px -32px 0px" });
-
-      cards.forEach((card, idx) => {
-        card.classList.add("card-reveal");
-        card.style.setProperty("--reveal-delay", `${(idx % 3) * 70}ms`);
-        observer.observe(card);
-      });
-    }
-  }
-
-  function buildCard(model, prompt, idx) {
-    const card = document.createElement("article");
-    card.className = "card";
-    card.dataset.model = model.id;
-    card.dataset.category = prompt.category;
-    card.dataset.search = (prompt.title + " " + prompt.tag + " " + prompt.category + " " + prompt.text).toLowerCase();
-    const preview = prompt.image
-      ? `<img class="card-sample-image" src="${escapeHtml(prompt.image)}" alt="${escapeHtml(prompt.title)} sample image" loading="lazy">`
-      : buildPreviewSvg(model, idx, prompt.tag);
-
-    card.innerHTML = `
-      <div class="card-preview">${preview}</div>
-      <div class="card-body">
-        <div class="card-top">
-          <div>
-            <h3 class="card-title">${escapeHtml(prompt.title)}</h3>
-            ${prompt.badge ? `<span class="prompt-badge">${escapeHtml(prompt.badge)}</span>` : ""}
-          </div>
-          <span class="tag-chip">${escapeHtml(prompt.category)}</span>
-        </div>
-        <p class="card-text">${escapeHtml(prompt.text)}</p>
-        <div class="card-foot">
-          <button class="copy-btn" type="button">Copy prompt</button>
-          <span class="copy-status" role="status" aria-live="polite"></span>
-        </div>
-      </div>
-    `;
-
-    const btn = card.querySelector(".copy-btn");
-    btn.addEventListener("click", async () => {
-      const copied = await copyPrompt(prompt.text, btn, card.querySelector(".copy-status"));
-      if (copied) {
-        trackEvent("prompt_copy", {
-          prompt_title: prompt.title,
-          prompt_category: prompt.category,
-          page_type: "catalog"
-        });
+  if (menuToggle) {
+    menuToggle.addEventListener("click", () => setMenuOpen(menuToggle.getAttribute("aria-expanded") !== "true"));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menuToggle.getAttribute("aria-expanded") === "true") {
+        setMenuOpen(false);
+        menuToggle.focus();
       }
     });
-
-    const sampleImage = card.querySelector(".card-sample-image");
-    if (sampleImage) {
-      sampleImage.addEventListener("error", () => {
-        sampleImage.parentElement.innerHTML = buildPreviewSvg(model, idx, prompt.tag);
-      });
-    }
-    return card;
   }
 
-  async function copyPrompt(text, btn, status) {
+  const year = $("#copyright-year");
+  if (year) year.textContent = String(new Date().getFullYear());
+
+  // ---------- clipboard ----------
+  function fallbackCopy(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.setAttribute("aria-hidden", "true");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    const active = document.activeElement;
+    document.body.appendChild(area);
+    area.select();
     let copied = false;
+    try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+    document.body.removeChild(area);
+    if (active && typeof active.focus === "function") active.focus();
+    return copied;
+  }
+
+  async function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
       try {
         await navigator.clipboard.writeText(text);
-        copied = true;
-      } catch (error) {
-        copied = fallbackCopy(text, btn);
-      }
-    } else {
-      copied = fallbackCopy(text, btn);
+        return true;
+      } catch (error) { /* fall through to the legacy path */ }
     }
-    showCopyFeedback(btn, status, copied);
-    return copied;
+    return fallbackCopy(text);
   }
 
-  function fallbackCopy(text, btn) {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    ta.setAttribute("aria-hidden", "true");
-    ta.setAttribute("tabindex", "-1");
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
-    let copied = false;
-    try {
-      copied = document.execCommand("copy");
-    } catch (error) {
-      copied = false;
-    }
-    document.body.removeChild(ta);
-    btn.focus();
-    return copied;
-  }
+  // ---------- cards ----------
+  const cards = $$(".card");
+  const resetTimers = new WeakMap();
 
-  function showCopyFeedback(btn, status, copied) {
-    btn.textContent = copied ? "Copied" : "Copy failed";
-    btn.classList.toggle("copied", copied);
-    btn.classList.toggle("copy-failed", !copied);
-    status.textContent = copied
-      ? "Prompt copied to clipboard."
-      : "Copy failed. Select and copy the prompt manually.";
-    window.setTimeout(() => {
-      btn.textContent = "Copy prompt";
-      btn.classList.remove("copied", "copy-failed");
+  function flash(button, status, label, message, ok, idle) {
+    window.clearTimeout(resetTimers.get(button));
+    button.textContent = label;
+    button.classList.toggle("copied", ok);
+    button.classList.toggle("copy-failed", !ok);
+    status.textContent = message;
+    resetTimers.set(button, window.setTimeout(() => {
+      button.textContent = idle;
+      button.classList.remove("copied", "copy-failed");
       status.textContent = "";
-    }, 4000);
+    }, 3500));
   }
 
-  // ---------- Ticker ----------
-  function buildTicker() {
-    const picks = [];
-    PROMPT_DATA.slice(0, 8).forEach((prompt, index) => {
-      picks.push({
-        label: prompt.title,
-        color: index % 2 === 0 ? "#e8b94b" : "#74aa9c"
-      });
+  function showFallback(image) {
+    const box = image.closest(".card-preview");
+    if (!box || box.classList.contains("is-fallback")) return;
+    box.classList.add("is-fallback");
+    image.remove();
+    const label = document.createElement("span");
+    label.className = "fallback-label";
+    label.textContent = box.dataset.title || "";
+    box.appendChild(label);
+  }
+
+  function setOpen(card, open) {
+    const text = $(".card-text", card);
+    const button = $(".more-btn", card);
+    if (!text || !button) return;
+    text.classList.toggle("is-open", open);
+    button.setAttribute("aria-expanded", String(open));
+    button.textContent = open ? "Show less" : "Show full prompt";
+  }
+
+  cards.forEach((card) => {
+    const title = $(".card-title", card).textContent.trim();
+    const category = card.dataset.category;
+    const text = $(".card-text", card);
+    const status = $(".copy-status", card);
+    const copyButton = $(".copy-btn", card);
+    const shareButton = $(".share-btn", card);
+    const moreButton = $(".more-btn", card);
+    const image = $(".card-sample-image", card);
+
+    copyButton.addEventListener("click", async () => {
+      const ok = await copyText(text.textContent.trim());
+      flash(copyButton, status, ok ? "Copied" : "Copy failed", ok ? "Prompt copied to clipboard." : "Copy failed. Select and copy the prompt manually.", ok, "Copy prompt");
+      if (ok) trackEvent("prompt_copy", { prompt_title: title, prompt_category: category, page_type: document.body.dataset.page || "catalog" });
     });
-    // duplicate the list so the CSS animation (translateX -50%) loops seamlessly
-    const doubled = picks.concat(picks);
-    tickerTrack.innerHTML = doubled
-      .map(
-        (p) =>
-          `<span class="ticker-item"><span class="ticker-dot" style="background:${p.color}"></span>${escapeHtml(p.label)}</span>`
-      )
-      .join("");
-  }
 
-  // ---------- Filtering ----------
-  function applyFilters() {
-    query = searchInput.value.trim().toLowerCase();
-    let anyVisible = false;
-    let visibleCount = 0;
-
-    document.querySelectorAll(".model-section").forEach((section) => {
-      let sectionHasVisible = false;
-
-      section.querySelectorAll(".card").forEach((card) => {
-        const textMatches = !query || card.dataset.search.includes(query);
-        const categoryMatches = activeCategory === "all" || activeCategory === card.dataset.category;
-        const visible = categoryMatches && textMatches;
-        card.style.display = visible ? "" : "none";
-        if (visible) {
-          sectionHasVisible = true;
-          visibleCount += 1;
+    shareButton.addEventListener("click", async () => {
+      const url = location.origin + location.pathname + "#" + card.id;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: title + " | Promptfolio", text: "AI image prompt: " + title, url: url });
+          trackEvent("prompt_share", { prompt_title: title, method: "native" });
+          return;
+        } catch (error) {
+          if (error && error.name === "AbortError") return;
         }
-      });
-
-      section.style.display = sectionHasVisible ? "" : "none";
-      if (sectionHasVisible) anyVisible = true;
+      }
+      const ok = await copyText(url);
+      flash(shareButton, status, ok ? "Link copied" : "Copy failed", ok ? "Link copied to clipboard." : "Copy failed. Copy the address from the title link.", ok, "Share");
+      if (ok) trackEvent("prompt_share", { prompt_title: title, method: "copy_link" });
     });
 
-    noResults.style.display = anyVisible ? "none" : "block";
-    resultsStatus.textContent = anyVisible
-      ? `${visibleCount} ${visibleCount === 1 ? "prompt" : "prompts"} found.`
-      : "No prompts match your search and category filters.";
-  }
+    moreButton.addEventListener("click", () => setOpen(card, !text.classList.contains("is-open")));
 
-  searchInput.addEventListener("input", () => {
-    applyFilters();
-    window.clearTimeout(searchAnalyticsTimer);
-    const searchLength = searchInput.value.trim().length;
-    if (searchLength === 0) return;
-    searchAnalyticsTimer = window.setTimeout(() => {
-      trackEvent("prompt_search", {
-        search_length: searchLength,
-        result_count: getVisiblePromptCount(),
-        page_type: "catalog"
-      });
-    }, 600);
+    if (image) {
+      image.addEventListener("error", () => showFallback(image));
+      if (image.complete && image.naturalWidth === 0) showFallback(image);
+    }
   });
 
+  // Only long prompts that are really cut off get a "Show full prompt" button.
+  function measureClamps() {
+    cards.forEach((card) => {
+      const text = $(".card-text.clamp", card);
+      const button = $(".more-btn", card);
+      if (!text || !button || card.offsetParent === null) return;
+      if (text.classList.contains("is-open")) { button.hidden = false; return; }
+      button.hidden = !(text.scrollHeight > text.clientHeight + 1);
+    });
+  }
+
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(measureClamps, 150);
+  });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureClamps);
+  measureClamps();
+
+  // ---------- search and category filters (home page only) ----------
+  const searchInput = $("#search-input");
+  const pillsRoot = $("#category-pills");
+  const noResults = $("#no-results");
+  const resultsStatus = $("#results-status");
+  const countLabel = $("#catalog-count");
+
+  const index = cards.map((card) => ({
+    card: card,
+    category: card.dataset.category,
+    haystack: (card.dataset.tag + " " + card.dataset.category + " " + $(".card-title", card).textContent + " " + $(".card-text", card).textContent).toLowerCase(),
+  }));
+
+  let activeCategory = "all";
+  let searchTimer = null;
+
+  function applyFilters() {
+    const terms = searchInput ? searchInput.value.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+    let visible = 0;
+    index.forEach((entry) => {
+      const show = (activeCategory === "all" || entry.category === activeCategory) && terms.every((term) => entry.haystack.includes(term));
+      entry.card.style.display = show ? "" : "none";
+      if (show) visible += 1;
+    });
+    if (noResults) noResults.style.display = visible ? "none" : "block";
+    if (countLabel) countLabel.textContent = visible + (visible === 1 ? " prompt" : " prompts");
+    if (resultsStatus) resultsStatus.textContent = visible ? visible + (visible === 1 ? " prompt found." : " prompts found.") : "No prompts match your search and category filters.";
+    measureClamps();
+    return visible;
+  }
+
+  if (pillsRoot) {
+    pillsRoot.addEventListener("click", (event) => {
+      const button = event.target.closest(".pill");
+      if (!button) return;
+      if (button.dataset.category !== activeCategory) {
+        activeCategory = button.dataset.category;
+        trackEvent("category_filter", { category: activeCategory, page_type: "catalog" });
+      }
+      $$(".pill", pillsRoot).forEach((pill) => {
+        const active = pill === button;
+        pill.classList.toggle("active", active);
+        pill.setAttribute("aria-pressed", String(active));
+      });
+      applyFilters();
+      setMenuOpen(false);
+    });
+  }
+
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      const visible = applyFilters();
+      window.clearTimeout(searchTimer);
+      const length = searchInput.value.trim().length;
+      if (!length) return;
+      searchTimer = window.setTimeout(() => trackEvent("prompt_search", { search_length: length, result_count: visible, page_type: "catalog" }), 600);
+    });
+  }
+
+  // ---------- deep links: #prompt-slug opens and highlights that prompt ----------
+  function openFromHash() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!id) return;
+    const card = document.getElementById(id);
+    if (!card || !card.classList.contains("card")) return;
+    if (card.style.display === "none" && searchInput) {
+      searchInput.value = "";
+      activeCategory = "all";
+      if (pillsRoot) {
+        $$(".pill", pillsRoot).forEach((pill) => {
+          const active = pill.dataset.category === "all";
+          pill.classList.toggle("active", active);
+          pill.setAttribute("aria-pressed", String(active));
+        });
+      }
+      applyFilters();
+    }
+    measureClamps();
+    if ($(".card-text.clamp", card)) {
+      setOpen(card, true);
+      $(".more-btn", card).hidden = false;
+    }
+    card.scrollIntoView({ block: "center" });
+  }
+
+  window.addEventListener("hashchange", openFromHash);
+  openFromHash();
+
+  // ---------- outbound link tracking ----------
   document.addEventListener("click", (event) => {
     const link = event.target.closest("a[href]");
     if (!link) return;
     let destination;
-    try { destination = new URL(link.href, window.location.href); } catch (error) { return; }
-    if (destination.origin === window.location.origin || !/^https?:$/.test(destination.protocol)) return;
-    trackEvent("outbound_tool_click", {
-      destination_domain: destination.hostname,
-      link_text: (link.textContent || "").trim().slice(0, 100),
-      page_type: "catalog"
-    });
+    try { destination = new URL(link.href, location.href); } catch (error) { return; }
+    if (destination.origin === location.origin || !/^https?:$/.test(destination.protocol)) return;
+    trackEvent("outbound_click", { destination_domain: destination.hostname, link_text: (link.textContent || "").trim().slice(0, 100) });
   });
 
-  // ---------- Init ----------
-  initializeTheme();
-  buildCategoryPills();
-  buildSections();
-  buildTicker();
+  loadAnalytics();
   applyFilters();
 })();

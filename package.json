@@ -1,0 +1,9 @@
+{
+  "name": "promptfolio",
+  "private": true,
+  "description": "Static prompt catalog for GitHub Pages",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "check": "node scripts/build.cjs --check"
+  }
+}

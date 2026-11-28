@@ -1,80 +1,100 @@
+# Promptfolio consistency and SEO check.
+# Run from anywhere:  powershell -ExecutionPolicy Bypass -File scripts/check-seo.ps1   (or: pwsh scripts/check-seo.ps1)
 $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $siteBase = "https://sandipgudle121.github.io/promptfolio/"
-$dataPath = Join-Path $repositoryRoot "js/prompts-data.js"
-$sitemapPath = Join-Path $repositoryRoot "sitemap.xml"
-$robotsPath = Join-Path $repositoryRoot "robots.txt"
-$data = Get-Content -Raw -Encoding UTF8 $dataPath
+$failures = New-Object System.Collections.Generic.List[string]
+function Fail([string]$message) { $script:failures.Add($message) }
+function ReadText([string]$relativePath) { Get-Content -Raw -Encoding UTF8 (Join-Path $repositoryRoot $relativePath) }
 
-[xml]$sitemap = Get-Content -Raw -Encoding UTF8 $sitemapPath
+# 1. Generated files must match prompts-data.js and categories.json
+$node = Get-Command node -ErrorAction SilentlyContinue
+if ($node) {
+    & node (Join-Path $PSScriptRoot "build.cjs") --check
+    if ($LASTEXITCODE -ne 0) { Fail "Generated pages are out of date. Run: node scripts/build.cjs" }
+} else {
+    Write-Warning "Node.js not found; skipped the generated-files check."
+}
+
+# 2. Categories, sitemap and robots
+$categories = @(ReadText "scripts/categories.json" | ConvertFrom-Json)
+$expectedUrls = @($siteBase) + @($categories | ForEach-Object { "$siteBase$($_.slug)/" })
+
+[xml]$sitemap = ReadText "sitemap.xml"
 $sitemapUrls = @($sitemap.SelectNodes("//*[local-name()='loc']") | ForEach-Object { $_.InnerText.Trim() })
-if (@($sitemapUrls | Select-Object -Unique).Count -ne $sitemapUrls.Count) {
-    throw "Duplicate URLs found in sitemap.xml."
-}
+if (@($sitemapUrls | Select-Object -Unique).Count -ne $sitemapUrls.Count) { Fail "Duplicate URLs found in sitemap.xml." }
+foreach ($url in $expectedUrls) { if ($sitemapUrls -notcontains $url) { Fail "sitemap.xml is missing $url" } }
+foreach ($url in $sitemapUrls) { if ($expectedUrls -notcontains $url) { Fail "sitemap.xml lists an unexpected URL: $url" } }
 
-if ($sitemapUrls -notcontains $siteBase) {
-    throw "The homepage URL is missing from sitemap.xml."
-}
-if ($sitemapUrls.Count -ne 1) {
-    throw "sitemap.xml should contain only the single-page homepage URL."
-}
+$robots = ReadText "robots.txt"
+if ($robots -notmatch [regex]::Escape("${siteBase}sitemap.xml")) { Fail "robots.txt does not point to the sitemap." }
 
-$robots = Get-Content -Raw -Encoding UTF8 $robotsPath
-if ($robots -notmatch [regex]::Escape("${siteBase}sitemap.xml")) {
-    throw "robots.txt does not point to the sitemap."
-}
-
-$homepagePath = Join-Path $repositoryRoot "index.html"
-$homepage = Get-Content -Raw -Encoding UTF8 $homepagePath
-$homepageCanonical = "<link rel=`"canonical`" href=`"$siteBase`">"
-if ($homepage -notmatch [regex]::Escape($homepageCanonical)) {
-    throw "index.html does not declare its expected canonical URL."
-}
-if ($homepage -notmatch [regex]::Escape("property=`"og:url`" content=`"$siteBase`"")) {
-    throw "index.html does not declare its matching Open Graph URL."
-}
-$homepageSocialImage = [regex]::Match($homepage, '<meta\s+property="og:image"\s+content="([^"]+)"')
-if (-not $homepageSocialImage.Success) {
-    throw "index.html is missing its Open Graph image."
-}
-if (-not $homepageSocialImage.Groups[1].Value.StartsWith($siteBase, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "The homepage social image URL must be absolute and hosted on the site."
-}
-$homepageTwitterImage = [regex]::Match($homepage, '<meta\s+name="twitter:image"\s+content="([^"]+)"')
-if (-not $homepageTwitterImage.Success -or $homepageSocialImage.Groups[1].Value -ne $homepageTwitterImage.Groups[1].Value) {
-    throw "The homepage Open Graph and Twitter images must match."
-}
-foreach ($property in @("og:title", "og:description")) {
-    if ($homepage -notmatch [regex]::Escape("property=`"$property`"")) {
-        throw "index.html is missing $property metadata."
+# 3. Every indexable page: title, description, canonical, social tags, one h1
+$pages = @(@{ Path = "index.html"; Canonical = $siteBase }) + @($categories | ForEach-Object { @{ Path = "$($_.slug)/index.html"; Canonical = "$siteBase$($_.slug)/" } })
+foreach ($page in $pages) {
+    $filePath = Join-Path $repositoryRoot $page.Path
+    if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) { Fail "$($page.Path) does not exist."; continue }
+    $html = ReadText $page.Path
+    if ($html -notmatch [regex]::Escape("<link rel=`"canonical`" href=`"$($page.Canonical)`">")) { Fail "$($page.Path): canonical URL is not $($page.Canonical)" }
+    if ($html -notmatch [regex]::Escape("property=`"og:url`" content=`"$($page.Canonical)`"")) { Fail "$($page.Path): og:url does not match the canonical URL." }
+    $title = [regex]::Match($html, '<title>([^<]+)</title>')
+    if (-not $title.Success) { Fail "$($page.Path): missing <title>." } elseif ($title.Groups[1].Value.Length -gt 65) { Fail "$($page.Path): title is longer than 65 characters ($($title.Groups[1].Value.Length))." }
+    $description = [regex]::Match($html, '<meta name="description" content="([^"]+)"')
+    if (-not $description.Success) { Fail "$($page.Path): missing meta description." } elseif ($description.Groups[1].Value.Length -gt 165) { Fail "$($page.Path): meta description is longer than 165 characters ($($description.Groups[1].Value.Length))." }
+    foreach ($property in @("og:title", "og:description", "og:image", "og:image:alt")) {
+        if ($html -notmatch [regex]::Escape("property=`"$property`"")) { Fail "$($page.Path): missing $property." }
     }
-}
-if ($homepage -notmatch [regex]::Escape("property=`"og:image:type`" content=`"image/jpeg`"")) {
-    throw "The homepage Open Graph image must declare its JPEG media type."
-}
-foreach ($name in @("twitter:card", "twitter:title", "twitter:description")) {
-    if ($homepage -notmatch [regex]::Escape("name=`"$name`"")) {
-        throw "index.html is missing $name metadata."
+    foreach ($name in @("twitter:card", "twitter:title", "twitter:description", "twitter:image")) {
+        if ($html -notmatch [regex]::Escape("name=`"$name`"")) { Fail "$($page.Path): missing $name." }
     }
-}
-$homepageImagePath = Join-Path $repositoryRoot ($homepageSocialImage.Groups[1].Value.Substring($siteBase.Length) -replace '/', [IO.Path]::DirectorySeparatorChar)
-if (-not (Test-Path -LiteralPath $homepageImagePath -PathType Leaf)) {
-    throw "The homepage social image file does not exist: $homepageImagePath."
-}
-if ([IO.Path]::GetExtension($homepageImagePath) -notin @(".jpg", ".jpeg")) {
-    throw "The homepage social image must be a JPEG."
+    if ([regex]::Matches($html, '<h1[ >]').Count -ne 1) { Fail "$($page.Path): expected exactly one <h1>." }
+    if ($html -notmatch 'application/ld\+json') { Fail "$($page.Path): missing JSON-LD structured data." }
 }
 
-$fallbackMatch = [regex]::Match($homepage, '(?s)<noscript>(.*?)</noscript>')
-if (-not $fallbackMatch.Success) {
-    throw "index.html is missing its no-JavaScript prompt summary."
-}
-$promptTitles = @([regex]::Matches($data, '(?m)^\s*title:\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
-foreach ($title in $promptTitles) {
-    if (-not $fallbackMatch.Groups[1].Value.Contains($title)) {
-        throw "The no-JavaScript prompt summary is missing '$title'."
-    }
+# 4. Social image
+$homeHtml = ReadText "index.html"
+$social = [regex]::Match($homeHtml, '<meta property="og:image" content="([^"]+)"')
+if (-not $social.Success) {
+    Fail "index.html is missing its Open Graph image."
+} else {
+    $socialUrl = $social.Groups[1].Value
+    if (-not $socialUrl.StartsWith($siteBase, [StringComparison]::OrdinalIgnoreCase)) { Fail "The social image URL must be absolute and hosted on the site." }
+    $twitter = [regex]::Match($homeHtml, '<meta name="twitter:image" content="([^"]+)"')
+    if (-not $twitter.Success -or $twitter.Groups[1].Value -ne $socialUrl) { Fail "The Open Graph and Twitter images must match." }
+    $socialPath = Join-Path $repositoryRoot ($socialUrl.Substring($siteBase.Length) -replace '/', [IO.Path]::DirectorySeparatorChar)
+    if (-not (Test-Path -LiteralPath $socialPath -PathType Leaf)) { Fail "The social image file does not exist: $socialPath" }
+    elseif ([IO.Path]::GetExtension($socialPath) -notin @(".jpg", ".jpeg")) { Fail "The social image must be a JPEG." }
 }
 
-Write-Output "SEO check passed: the homepage is the sole catalog URL and has valid canonical and social metadata."
+# 5. Prompt data: categories, images (case-sensitive: GitHub Pages is case-sensitive), full text in the HTML
+$data = ReadText "js/prompts-data.js"
+$titles = @([regex]::Matches($data, '(?m)^\s*title:\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+if (@($titles | Select-Object -Unique).Count -ne $titles.Count) { Fail "Duplicate prompt titles in prompts-data.js." }
+$categoryNames = @($categories | ForEach-Object { $_.name })
+foreach ($match in [regex]::Matches($data, '(?m)^\s*category:\s*"([^"]+)"')) {
+    if ($categoryNames -cnotcontains $match.Groups[1].Value) { Fail "Unknown category in prompts-data.js: $($match.Groups[1].Value)" }
+}
+$sampleDir = Join-Path $repositoryRoot "assets/samples"
+$sampleFiles = if (Test-Path -LiteralPath $sampleDir) { @(Get-ChildItem -LiteralPath $sampleDir -File -Name) } else { @() }
+foreach ($match in [regex]::Matches($data, '(?m)^\s*image:\s*"assets/samples/([^"]+)"')) {
+    $name = $match.Groups[1].Value
+    if ($sampleFiles -cnotcontains $name) { Fail "Sample image not found (names are case-sensitive on GitHub Pages): assets/samples/$name" }
+}
+foreach ($file in $sampleFiles) {
+    if ($file -cne $file.ToLowerInvariant()) { Fail "Sample image names must be lowercase: assets/samples/$file" }
+}
+foreach ($title in $titles) {
+    $encoded = [System.Net.WebUtility]::HtmlEncode($title)
+    if ($homeHtml -notmatch [regex]::Escape($encoded)) { Fail "The homepage HTML does not contain the prompt '$title'. Run: node scripts/build.cjs" }
+}
+
+# 6. The page script must not depend on the prompt data file
+$pageJs = ReadText "js/script.js"
+if ($pageJs -match 'PROMPT_DATA') { Fail "js/script.js should not reference PROMPT_DATA; the catalog is pre-rendered." }
+
+if ($failures.Count -gt 0) {
+    $failures | ForEach-Object { Write-Error $_ -ErrorAction Continue }
+    throw "$($failures.Count) check(s) failed."
+}
+Write-Output "Check passed: $($titles.Count) prompts, $($categories.Count) category pages, sitemap, metadata and images are consistent."

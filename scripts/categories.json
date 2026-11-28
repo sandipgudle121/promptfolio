@@ -1,0 +1,86 @@
+[
+  {
+    "name": "Portraits",
+    "slug": "portrait-prompts",
+    "title": "AI Portrait Prompts for Gemini & ChatGPT | Promptfolio",
+    "h1": "AI portrait prompts",
+    "description": "Copy-ready AI portrait prompts: studio headshots, golden-hour festival looks, film-style grades and more. Free for Gemini, ChatGPT and other image tools.",
+    "short": "Headshots, festival looks, ID-style framing and cinematic portrait grades.",
+    "intro": "Portrait prompts work best when they say what must not change. Each prompt below keeps your face, features and proportions while changing the light, outfit, lens look or setting. Pick a style, upload a clear front-facing photo in even light, paste the prompt, then adjust small details such as background color or clothing.",
+    "tips": [
+      "Use a sharp, well-lit photo where hair, glasses glare or heavy shadow do not cover the face.",
+      "If the face drifts from the original, add: \"Keep the same face and features as the reference photo.\"",
+      "Run each prompt two or three times. Small differences between results are normal."
+    ]
+  },
+  {
+    "name": "Restore & Enhance",
+    "slug": "photo-restoration-prompts",
+    "title": "AI Photo Restoration & Upscaling Prompts | Promptfolio",
+    "h1": "AI photo restoration and enhancement prompts",
+    "description": "Prompts to restore old photos, clean mirror shots, upscale to 4K and flatten document scans with Gemini, ChatGPT and other AI image tools. Free to copy.",
+    "short": "Repair old photos, clean up shots, upscale detail and flatten document scans.",
+    "intro": "Use these prompts to repair scratches and fading in old family photos, clean smudged mirror shots, upscale a small image or turn a phone photo of a document into a flat, clean page. Each one asks the model to keep the original composition and faces, so the result stays recognizable.",
+    "tips": [
+      "Photograph or scan the original in even light without glare before you upload it.",
+      "Start from the highest-resolution copy you have. Upscaling cannot recover detail that was never captured.",
+      "Compare the result with the original, especially faces and any printed text."
+    ]
+  },
+  {
+    "name": "Photo Effects",
+    "slug": "photo-effects-prompts",
+    "title": "AI Photo Effect Prompts (Blur, Tilt-Shift) | Promptfolio",
+    "h1": "AI photo effect prompts",
+    "description": "Prompts for long-exposure light trails, motion blur, tilt-shift miniatures, cinematic color grades and voxel scenes. Copy them for Gemini, ChatGPT and more.",
+    "short": "Motion blur, light trails, tilt-shift miniatures, color grades and voxel worlds.",
+    "intro": "Photo effect prompts change how a picture feels without replacing the subject: long-exposure light trails, motion blur, tilt-shift miniatures, cinematic color grades or a blocky voxel world. They suit portraits, street scenes and travel shots, and they work best when the subject is clearly separated from the background.",
+    "tips": [
+      "Name the effect and say what must stay sharp, such as the face.",
+      "Photos with a clear subject and some background depth give the strongest results.",
+      "If the effect looks too strong, ask for a lighter version in a follow-up message."
+    ]
+  },
+  {
+    "name": "Illustration & 3D",
+    "slug": "illustration-3d-prompts",
+    "title": "AI Illustration & 3D Figurine Prompts | Promptfolio",
+    "h1": "AI illustration and 3D prompts",
+    "description": "Prompts for 3D figurines, claymation characters, hand-painted film scenes, comic panels, watercolor art and pixel icons. Free for Gemini and ChatGPT.",
+    "short": "Figurines, clay characters, hand-painted scenes, comics, watercolor and pixel art.",
+    "intro": "Turn a photo or an idea into a collectible figurine, a clay-animation character, a hand-painted film scene, a comic panel, a watercolor print or a pixel-art icon set. The prompts describe materials, lighting and style in detail so different tools land on a similar look.",
+    "tips": [
+      "For figurines and clay characters, use a photo that shows the full outfit.",
+      "Ask for a plain background if you want to reuse the result in another design.",
+      "Keep the style words from the prompt and change only the subject details."
+    ]
+  },
+  {
+    "name": "Posters & Design",
+    "slug": "poster-design-prompts",
+    "title": "AI Poster & Graphic Design Prompts | Promptfolio",
+    "h1": "AI poster and graphic design prompts",
+    "description": "Prompts for infographic posters, vintage travel posters, birthday portraits and editorial collages. Copy them into Gemini, ChatGPT or other image tools.",
+    "short": "Infographics, travel posters, birthday portraits and editorial collages.",
+    "intro": "Poster prompts combine layout, typography and imagery: infographics, vintage travel posters, birthday portraits and editorial collages. Text inside images is the hardest part for AI tools, so these prompts keep headlines short and say where they go and what color they are. Check every word in the result before you share it.",
+    "tips": [
+      "Keep headline text to a few words and check the spelling in the result.",
+      "Say which colors and which paper or background texture you want.",
+      "Ask for a vertical 3:4 or 4:5 ratio for social posts and prints."
+    ]
+  },
+  {
+    "name": "Product & Interior",
+    "slug": "product-interior-prompts",
+    "title": "AI Product Photo & Interior Render Prompts | Promptfolio",
+    "h1": "AI product photo and interior prompts",
+    "description": "Prompts for studio product shots, minimalist interior renders and miniature room dioramas. Copy-ready for Gemini, ChatGPT and other AI image tools.",
+    "short": "Studio product shots, interior renders and miniature room scenes.",
+    "intro": "Clean product photos, architectural renders and miniature room scenes help shop owners, designers and hobbyists picture an idea before spending money. These prompts spell out materials, lighting and camera angle so the image looks believable and consistent.",
+    "tips": [
+      "Describe the surface, light direction and background of a product shot.",
+      "Name materials such as oak, marble or matte ceramic.",
+      "Use the result as a mood reference, not as a technical drawing."
+    ]
+  }
+]
